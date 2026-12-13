@@ -685,7 +685,7 @@
 // ══════════════════════════════════════════════════════════════
 // VERSIONE
 // ══════════════════════════════════════════════════════════════
-const APP_VERSION = 'v2.1.261213-1702';
+const APP_VERSION = 'v2.1.261213-1706';
 document.addEventListener('DOMContentLoaded', ()=>{
   const el = document.getElementById('overlay-version');
   if(el) el.textContent = APP_VERSION;
@@ -1259,6 +1259,17 @@ function buildCellData(months){
 // ══════════════════════════════════════════════════════════════
 // RENDERING
 // ══════════════════════════════════════════════════════════════
+// ── Ordine eventi nella cella (salvato su questo dispositivo) ──
+const ORDER_KEY='youc_cell_order_v1';
+function loadCellOrder(){ try{ return JSON.parse(localStorage.getItem(ORDER_KEY)||'{}')||{}; }catch(e){ return {}; } }
+function saveCellOrder(dk,ids){ try{ const o=loadCellOrder(); o[dk]=ids; localStorage.setItem(ORDER_KEY,JSON.stringify(o)); }catch(e){} }
+function applyCellOrder(dk,evs){
+  const saved=loadCellOrder()[dk];
+  if(!saved||!saved.length)return evs.slice();
+  const rank=id=>{const i=saved.indexOf(id);return i<0?1e6:i;};
+  return evs.map((ev,i)=>({ev,i})).sort((a,b)=>(rank(a.ev.id)-rank(b.ev.id))||(a.i-b.i)).map(x=>x.ev);
+}
+
 function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
   const c=document.createElement('div');
   c.className='cell dc';
@@ -1273,8 +1284,8 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
   const singlesLeft=maxSlot>=0?(1+(maxSlot+1)*SLOT_W+1):1;
   const hstrips=[];
   if(holidayName)hstrips.push({ev:{title:holidayName,color:{bg:'#1A1A18',fg:'#fff'},isMulti:false,slot:null},leftPx:singlesLeft});
-  startMulti.forEach(ev=>hstrips.push({ev,leftPx:1+ev.slot*SLOT_W}));
-  singles.forEach(ev=>hstrips.push({ev,leftPx:singlesLeft}));
+  const orderedEvs=applyCellOrder(dk,[...startMulti,...singles]);
+  orderedEvs.forEach(ev=>hstrips.push({ev,leftPx:ev.isMulti&&ev.slot!=null?1+ev.slot*SLOT_W:singlesLeft}));
   const total=hstrips.length;
   // 3 o 4 eventi → griglia 2 colonne × 2 righe; altrimenti elenco verticale
   const gridMode=(total===3||total===4);
@@ -1327,7 +1338,7 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
     hideTT();
     // Cella con eventi → elenco (modifica o nuovo); cella vuota → nuovo evento
     const seen=new Set(), list=[];
-    (cd?cd.all:[]).forEach(ev=>{ if(ev.pos!=='solo'&&ev.pos!=='start')return; if(!seen.has(ev.id)){ seen.add(ev.id); list.push(ev); } });
+    orderedEvs.forEach(ev=>{ if(!seen.has(ev.id)){ seen.add(ev.id); list.push(ev); } });
     if(list.length===0) openPopup(dk, null);
     else openPickForCell(dk, list, holidayName);
   });
@@ -2076,30 +2087,52 @@ function openPickForCell(dk, evs, holidayName){
   const dobj=new Date(+y,+m-1,+d);
   document.getElementById('pick-head').textContent=`${WD[dobj.getDay()]} ${+d} ${MF[+m-1]} ${y}`;
   const box=document.getElementById('pick-events');
-  box.innerHTML='';
-  const mkRow=(color,time,title,range,clickable,fn)=>{
-    const row=document.createElement('div');
-    row.className='tte';
-    row.style.padding='9px 0';row.style.gap='8px';
-    if(clickable)row.style.cursor='pointer';
-    const dot=document.createElement('div');dot.className='ttdot';dot.style.background=color;dot.style.width='11px';dot.style.height='11px';row.appendChild(dot);
-    if(time){const t=document.createElement('span');t.className='ttt';t.style.fontSize='13px';t.textContent=time;row.appendChild(t);}
-    const sp=document.createElement('span');sp.textContent=title;row.appendChild(sp);
-    if(range){const r=document.createElement('span');r.className='ttt';r.style.fontSize='13px';r.textContent=range;row.appendChild(r);}
-    if(fn)row.addEventListener('click',fn);
-    box.appendChild(row);
+  let list=evs.slice();
+  const move=(i,dir)=>{
+    const j=i+dir; if(j<0||j>=list.length)return;
+    [list[i],list[j]]=[list[j],list[i]];
+    saveCellOrder(dk,list.map(e=>e.id));
+    render();
+    build(); // aggiorna subito il calendario dietro il popup
   };
-  if(holidayName)mkRow('#1A1A18',null,holidayName,null,false,null);
-  evs.forEach(ev=>{
-    const range=ev.isMulti?`${ev.start.slice(5).replace('-','/')}→${ev.end.slice(5).replace('-','/')}`:'';
-    mkRow((ev.color&&ev.color.bg)||'#B0BEC5',ev.time,ev.title||'(senza titolo)',range,true,()=>{ closePickPopup(); openPopup(dk, ev.id); });
-  });
-  const add=document.createElement('div');
-  add.className='tte';
-  add.style.cssText='padding:11px 0 4px;gap:8px;cursor:pointer;font-weight:600;color:#1A1A18';
-  add.innerHTML='<span style="width:11px;text-align:center;font-size:18px;line-height:1">+</span><span>Nuovo evento</span>';
-  add.addEventListener('click',()=>{ closePickPopup(); openPopup(dk, null); });
-  box.appendChild(add);
+  const render=()=>{
+    box.innerHTML='';
+    const mkRow=(color,time,title,range,clickable,fn,idx)=>{
+      const row=document.createElement('div');
+      row.className='tte';
+      row.style.padding='9px 0';row.style.gap='8px';
+      if(clickable)row.style.cursor='pointer';
+      const dot=document.createElement('div');dot.className='ttdot';dot.style.background=color;dot.style.width='11px';dot.style.height='11px';row.appendChild(dot);
+      if(time){const t=document.createElement('span');t.className='ttt';t.style.fontSize='13px';t.textContent=time;row.appendChild(t);}
+      const sp=document.createElement('span');sp.style.flex='1';sp.textContent=title;row.appendChild(sp);
+      if(range){const r=document.createElement('span');r.className='ttt';r.style.fontSize='13px';r.textContent=range;row.appendChild(r);}
+      if(idx!=null&&list.length>1){
+        const mkBtn=(sym,dir,disabled)=>{
+          const bt=document.createElement('button');
+          bt.textContent=sym;
+          bt.style.cssText='flex-shrink:0;width:32px;height:32px;border:none;border-radius:8px;background:#f5f5f3;color:#1A1A18;font-size:14px;cursor:pointer;font-family:inherit;padding:0;'+(disabled?'opacity:.3;cursor:default;':'');
+          bt.addEventListener('click',e=>{ e.stopPropagation(); if(!disabled)move(idx,dir); });
+          return bt;
+        };
+        row.appendChild(mkBtn('▲',-1,idx===0));
+        row.appendChild(mkBtn('▼',1,idx===list.length-1));
+      }
+      if(fn)row.addEventListener('click',fn);
+      box.appendChild(row);
+    };
+    if(holidayName)mkRow('#1A1A18',null,holidayName,null,false,null,null);
+    list.forEach((ev,i)=>{
+      const range=ev.isMulti?`${ev.start.slice(5).replace('-','/')}→${ev.end.slice(5).replace('-','/')}`:'';
+      mkRow((ev.color&&ev.color.bg)||'#B0BEC5',ev.time,ev.title||'(senza titolo)',range,true,()=>{ closePickPopup(); openPopup(dk, ev.id); },i);
+    });
+    const add=document.createElement('div');
+    add.className='tte';
+    add.style.cssText='padding:11px 0 4px;gap:8px;cursor:pointer;font-weight:600;color:#1A1A18';
+    add.innerHTML='<span style="width:11px;text-align:center;font-size:18px;line-height:1">+</span><span>Nuovo evento</span>';
+    add.addEventListener('click',()=>{ closePickPopup(); openPopup(dk, null); });
+    box.appendChild(add);
+  };
+  render();
   document.getElementById('pick-popup').style.display='flex';
 }
 
