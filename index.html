@@ -688,7 +688,7 @@
 // ══════════════════════════════════════════════════════════════
 // VERSIONE
 // ══════════════════════════════════════════════════════════════
-const APP_VERSION = 'v2.1.261213-1720';
+const APP_VERSION = 'v2.1.261213-1732';
 document.addEventListener('DOMContentLoaded', ()=>{
   const el = document.getElementById('overlay-version');
   if(el) el.textContent = APP_VERSION;
@@ -1857,6 +1857,7 @@ function closeTimePicker(doSave){
     if(hSel) hSel.value = h;
     if(mSel) mSel.value = m;
     updateTimeDisplay(_tpPrefix);
+    if(_tpPrefix === 'start') syncEndTimeFromStart();
   }
 
   document.getElementById('tp-modal').classList.remove('open');
@@ -1894,6 +1895,35 @@ document.addEventListener('DOMContentLoaded', ()=>{
   buildTimeSelects('start', '09:00');
   buildTimeSelects('end',   '10:00');
 });
+
+// Data inizio → data fine uguale
+document.addEventListener('DOMContentLoaded', ()=>{
+  const sd = document.getElementById('ev-start-date');
+  if(sd) sd.addEventListener('change', ()=>{
+    const ed = document.getElementById('ev-end-date');
+    const prev = sd.dataset.prev;
+    // Porta la fine solo se prima della modifica coincideva con l'inizio
+    if(sd.value && (!prev || ed.value === prev)) ed.value = sd.value;
+    sd.dataset.prev = sd.value;
+  });
+});
+
+// Ora inizio → ora fine = inizio + 2 ore (se supera la mezzanotte, la data fine passa al giorno dopo)
+function syncEndTimeFromStart(){
+  const [sh, sm] = getTimeValue('start').split(':').map(Number);
+  const total = sh*60 + sm + 120;
+  const wrapped = total >= 24*60;
+  const eh = Math.floor((total % (24*60)) / 60);
+  const em = total % 60;
+  setTimeSelects('end', `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`);
+  const sdEl = document.getElementById('ev-start-date');
+  const edEl = document.getElementById('ev-end-date');
+  if(wrapped && sdEl.value && (!edEl.value || edEl.value <= sdEl.value)){
+    const [y,mo,d] = sdEl.value.split('-').map(Number);
+    const nx = new Date(y, mo-1, d+1);
+    edEl.value = `${nx.getFullYear()}-${String(nx.getMonth()+1).padStart(2,'0')}-${String(nx.getDate()).padStart(2,'0')}`;
+  }
+}
 
 function toggleAllDay(){
   const allday = document.getElementById('ev-allday').checked;
@@ -1948,6 +1978,7 @@ function openPopup(dk, evId){
     toggleAllDay();
   }
 
+  document.getElementById('ev-start-date').dataset.prev = document.getElementById('ev-start-date').value;
   document.getElementById('ev-popup').classList.add('open');
   // focus rimosso per evitare tastiera automatica su mobile
 }
