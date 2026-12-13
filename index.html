@@ -504,7 +504,10 @@
   <div id="pick-box" style="background:#fff;border:1px solid #1A1A18;border-radius:10px;padding:14px 18px;font-size:16px;width:min(92vw,380px);box-shadow:0 4px 16px rgba(0,0,0,.1);">
     <div class="ttd" id="pick-head" style="font-size:17px;margin-bottom:8px"></div>
     <div id="pick-events"></div>
-    <button onclick="closePickPopup()" style="margin-top:12px;width:100%;border:none;border-radius:8px;padding:10px;background:#f5f5f3;font-size:15px;cursor:pointer;font-family:inherit;color:#1A1A18">Annulla</button>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button onclick="closePickPopup()" style="flex:1;border:none;border-radius:8px;padding:10px;background:#f5f5f3;font-size:15px;cursor:pointer;font-family:inherit;color:#1A1A18">Annulla</button>
+      <button id="pick-update-btn" style="flex:1;border:none;border-radius:8px;padding:10px;background:#1A1A18;font-size:15px;cursor:pointer;font-family:inherit;color:#fff;display:none">Aggiorna</button>
+    </div>
   </div>
 </div>
 
@@ -685,7 +688,7 @@
 // ══════════════════════════════════════════════════════════════
 // VERSIONE
 // ══════════════════════════════════════════════════════════════
-const APP_VERSION = 'v2.1.261213-1706';
+const APP_VERSION = 'v2.1.261213-1720';
 document.addEventListener('DOMContentLoaded', ()=>{
   const el = document.getElementById('overlay-version');
   if(el) el.textContent = APP_VERSION;
@@ -1162,7 +1165,8 @@ function parseEvents(items) {
     result.push({
       id:          ev.id,
       title:       ev.summary || '(senza titolo)',
-      description: ev.description || '',
+      description: splitOrder(ev.description).text,
+      order:       splitOrder(ev.description).order,
       color,
       colorId:     colorId,
       start,
@@ -1259,15 +1263,27 @@ function buildCellData(months){
 // ══════════════════════════════════════════════════════════════
 // RENDERING
 // ══════════════════════════════════════════════════════════════
-// ── Ordine eventi nella cella (salvato su questo dispositivo) ──
-const ORDER_KEY='youc_cell_order_v1';
-function loadCellOrder(){ try{ return JSON.parse(localStorage.getItem(ORDER_KEY)||'{}')||{}; }catch(e){ return {}; } }
-function saveCellOrder(dk,ids){ try{ const o=loadCellOrder(); o[dk]=ids; localStorage.setItem(ORDER_KEY,JSON.stringify(o)); }catch(e){} }
+// ── Ordine eventi nella cella: salvato nella descrizione come {n} finale ──
+const ORDER_RE=/\s*\{(\d+)\}\s*$/;
+function splitOrder(raw){
+  const t=String(raw||'');
+  const m=t.match(ORDER_RE);
+  return m?{text:t.replace(ORDER_RE,'').trim(),order:parseInt(m[1],10)}:{text:t.trim(),order:null};
+}
+function withOrder(text,n){
+  const t=String(text||'').trim();
+  if(n==null)return t;
+  return t?`${t} {${n}}`:`{${n}}`;
+}
+const cmpTitle=(a,b)=>String(a.title||'').localeCompare(String(b.title||''),'it',{sensitivity:'base'});
 function applyCellOrder(dk,evs){
-  const saved=loadCellOrder()[dk];
-  if(!saved||!saved.length)return evs.slice();
-  const rank=id=>{const i=saved.indexOf(id);return i<0?1e6:i;};
-  return evs.map((ev,i)=>({ev,i})).sort((a,b)=>(rank(a.ev.id)-rank(b.ev.id))||(a.i-b.i)).map(x=>x.ev);
+  return evs.map((ev,i)=>({ev,i})).sort((x,y)=>{
+    const a=x.ev,b=y.ev;
+    const ha=a.order!=null,hb=b.order!=null;
+    if(ha&&hb&&a.order!==b.order)return a.order-b.order;
+    if(ha!==hb)return ha?-1:1;
+    return cmpTitle(a,b)||(x.i-y.i);
+  }).map(x=>x.ev);
 }
 
 function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
@@ -1961,6 +1977,8 @@ async function saveEvent(){
   const startTime= getTimeValue('start');
   const endTime  = getTimeValue('end');
   const desc     = document.getElementById('ev-desc').value.trim();
+  const curEv    = currentEventId ? EVENTS.find(e=>e.id===currentEventId) : null;
+  const descFull = withOrder(desc, curEv&&curEv.order!=null?curEv.order:null);
   const calId    = document.getElementById('ev-cal').value;
   // selectedColorId is updated directly by the category swatch dropdown
 
@@ -1976,7 +1994,7 @@ async function saveEvent(){
     const endExclStr = endExcl.toISOString().slice(0,10);
     eventBody = {
       summary:     title,
-      description: desc||undefined,
+      description: descFull||undefined,
       colorId:     selectedColorId,
       start: { date: startDate },
       end:   { date: endExclStr },
@@ -1984,7 +2002,7 @@ async function saveEvent(){
   } else {
     eventBody = {
       summary:     title,
-      description: desc||undefined,
+      description: descFull||undefined,
       colorId:     selectedColorId,
       start: { dateTime: `${startDate}T${startTime}:00`, timeZone:'Europe/Rome' },
       end:   { dateTime: `${endDate}T${endTime}:00`,   timeZone:'Europe/Rome' },
@@ -2091,10 +2109,12 @@ function openPickForCell(dk, evs, holidayName){
   const move=(i,dir)=>{
     const j=i+dir; if(j<0||j>=list.length)return;
     [list[i],list[j]]=[list[j],list[i]];
-    saveCellOrder(dk,list.map(e=>e.id));
-    render();
-    build(); // aggiorna subito il calendario dietro il popup
+    render(); // ordine provvisorio: viene salvato solo con "Aggiorna"
   };
+  const upd=document.getElementById('pick-update-btn');
+  upd.style.display=list.length>1?'block':'none';
+  upd.disabled=false;upd.textContent='Aggiorna';
+  upd.onclick=()=>applyPickOrder(list,upd);
   const render=()=>{
     box.innerHTML='';
     const mkRow=(color,time,title,range,clickable,fn,idx)=>{
@@ -2134,6 +2154,40 @@ function openPickForCell(dk, evs, holidayName){
   };
   render();
   document.getElementById('pick-popup').style.display='flex';
+}
+
+async function applyPickOrder(list,btn){
+  const changes=[];
+  list.forEach((ev,i)=>{
+    const n=i+1;
+    if(ev.order===n||String(ev.id).startsWith('offline_'))return;
+    changes.push({ev,n,desc:withOrder(ev.description,n)});
+  });
+  if(changes.length===0){ closePickPopup(); showToast('Ordine già aggiornato'); return; }
+  const setLocal=()=>{
+    const map=new Map(changes.map(c=>[c.ev.id,c.n]));
+    EVENTS=EVENTS.map(e=>map.has(e.id)?{...e,order:map.get(e.id)}:e);
+    saveEventsToCache(EVENTS);
+  };
+  if(shouldWorkOffline()){
+    changes.forEach(({ev,desc})=>enqueueOffline({type:'patch',calendarId:ev.calendarId||CONFIG.CALENDAR_ID,eventId:ev.id,resource:{description:desc}}));
+    setLocal(); build(); closePickPopup();
+    showToast('Ordine aggiornato — in attesa di sync');
+    return;
+  }
+  btn.disabled=true;btn.textContent='Aggiornamento…';
+  try{
+    await Promise.all(changes.map(({ev,desc})=>gapi.client.calendar.events.patch({
+      calendarId:ev.calendarId||CONFIG.CALENDAR_ID,eventId:ev.id,resource:{description:desc}
+    })));
+    closePickPopup();
+    await loadAllData();
+    showToast('Ordine aggiornato');
+  }catch(err){
+    console.error(err);
+    btn.disabled=false;btn.textContent='Aggiorna';
+    showToast("Errore nell'aggiornamento dell'ordine");
+  }
 }
 
 function closePickPopup(){
@@ -2420,6 +2474,8 @@ async function flushOfflineQueue(){
         await gapi.client.calendar.events.insert({ calendarId: op.calendarId, resource: op.resource });
       } else if(op.type === 'update'){
         await gapi.client.calendar.events.update({ calendarId: op.calendarId, eventId: op.eventId, resource: op.resource });
+      } else if(op.type === 'patch'){
+        await gapi.client.calendar.events.patch({ calendarId: op.calendarId, eventId: op.eventId, resource: op.resource });
       } else if(op.type === 'delete'){
         await gapi.client.calendar.events.delete({ calendarId: op.calendarId, eventId: op.eventId });
       }
