@@ -685,7 +685,7 @@
 // ══════════════════════════════════════════════════════════════
 // VERSIONE
 // ══════════════════════════════════════════════════════════════
-const APP_VERSION = 'v2.1.261213-1655';
+const APP_VERSION = 'v2.1.261213-1702';
 document.addEventListener('DOMContentLoaded', ()=>{
   const el = document.getElementById('overlay-version');
   if(el) el.textContent = APP_VERSION;
@@ -1319,10 +1319,12 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
     more.style.cssText=`position:absolute;left:${singlesLeft}px;top:${startTop+3*(STRIP_H+GAP)}px;font-size:9px;color:#aaa;z-index:20;`;
     more.textContent=`+${total-3}`;c.appendChild(more);
   }
-  c.addEventListener('mouseenter',showTT);
-  c.addEventListener('mouseleave',hideTT);
-  c.addEventListener('mousemove',moveTT);
+  // Tooltip solo con mouse (non al tocco su cellulare/tablet)
+  c.addEventListener('pointerenter',e=>{ if(e.pointerType==='mouse')showTT(e); });
+  c.addEventListener('pointerleave',hideTT);
+  c.addEventListener('pointermove',e=>{ if(e.pointerType==='mouse')moveTT(e); });
   c.addEventListener('click', ()=>{
+    hideTT();
     // Cella con eventi → elenco (modifica o nuovo); cella vuota → nuovo evento
     const seen=new Set(), list=[];
     (cd?cd.all:[]).forEach(ev=>{ if(ev.pos!=='solo'&&ev.pos!=='start')return; if(!seen.has(ev.id)){ seen.add(ev.id); list.push(ev); } });
