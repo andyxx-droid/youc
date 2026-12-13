@@ -1276,10 +1276,14 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
   startMulti.forEach(ev=>hstrips.push({ev,leftPx:1+ev.slot*SLOT_W}));
   singles.forEach(ev=>hstrips.push({ev,leftPx:singlesLeft}));
   const total=hstrips.length;
-  const totalH=total*(STRIP_H+GAP)-GAP;
+  // 3 o 4 eventi → griglia 2 colonne × 2 righe; altrimenti elenco verticale
+  const gridMode=(total===3||total===4);
+  const rowsN=gridMode?2:total;
+  const rowOf=i=>gridMode?Math.floor(i/2):i;
+  const totalH=rowsN*(STRIP_H+GAP)-GAP;
   const startTop=Math.max(2,Math.round((CELL_H-totalH)/2));
   const slotTopMap={};
-  hstrips.forEach(({ev},i)=>{if(ev.isMulti&&ev.slot!=null)slotTopMap[ev.slot]=startTop+i*(STRIP_H+GAP);});
+  hstrips.forEach(({ev},i)=>{if(ev.isMulti&&ev.slot!=null)slotTopMap[ev.slot]=startTop+rowOf(i)*(STRIP_H+GAP);});
   slotKeys.forEach(s=>{
     const ev=slotsObj[s];
     const strip=document.createElement('div');
@@ -1291,16 +1295,23 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
     else{strip.style.top='-1px';strip.style.bottom='-1px';}
     c.appendChild(strip);
   });
-  hstrips.slice(0,3).forEach(({ev,leftPx},i)=>{
-    const top=startTop+i*(STRIP_H+GAP);
+  hstrips.slice(0,gridMode?4:3).forEach(({ev,leftPx},i)=>{
+    const top=startTop+rowOf(i)*(STRIP_H+GAP);
     const hs=document.createElement('div');
     hs.className='hstrip';
-    hs.style.cssText=`left:${leftPx}px;right:1px;top:${top}px;background:${ev.color.bg};z-index:20;cursor:pointer;`;
+    if(gridMode){
+      const col=i%2;
+      const w=`calc((100% - ${singlesLeft+2}px) / 2)`;
+      const l=col===0?`${singlesLeft}px`:`calc(${singlesLeft+1}px + ${w})`;
+      hs.style.cssText=`left:${l};width:${w};top:${top}px;background:${ev.color.bg};z-index:20;cursor:pointer;`;
+    } else {
+      hs.style.cssText=`left:${leftPx}px;right:1px;top:${top}px;background:${ev.color.bg};z-index:20;cursor:pointer;`;
+    }
     hs.dataset.evid=ev.id;
     const lbl=document.createElement('span');lbl.className='hstrip-lbl';lbl.style.color=ev.color.fg;lbl.textContent=ev.title;
     hs.appendChild(lbl);c.appendChild(hs);
   });
-  if(total>3){
+  if(!gridMode&&total>3){
     const more=document.createElement('div');
     more.style.cssText=`position:absolute;left:${singlesLeft}px;top:${startTop+3*(STRIP_H+GAP)}px;font-size:9px;color:#aaa;z-index:20;`;
     more.textContent=`+${total-3}`;c.appendChild(more);
