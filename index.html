@@ -685,7 +685,7 @@
 // ══════════════════════════════════════════════════════════════
 // VERSIONE
 // ══════════════════════════════════════════════════════════════
-const APP_VERSION = 'v2.1.260719-2248';
+const APP_VERSION = 'v2.1.261213-1640';
 document.addEventListener('DOMContentLoaded', ()=>{
   const el = document.getElementById('overlay-version');
   if(el) el.textContent = APP_VERSION;
@@ -1279,7 +1279,7 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
   // 3 o 4 eventi → griglia 2 colonne × 2 righe; altrimenti elenco verticale
   const gridMode=(total===3||total===4);
   const rowsN=gridMode?2:total;
-  const rowOf=i=>gridMode?Math.floor(i/2):i;
+  const rowOf=i=>gridMode?(total===3?(i===0?0:1):Math.floor(i/2)):i;
   const totalH=rowsN*(STRIP_H+GAP)-GAP;
   const startTop=Math.max(2,Math.round((CELL_H-totalH)/2));
   const slotTopMap={};
@@ -1299,8 +1299,11 @@ function buildEventCell(dk,holidayName,isWeekSep,cellData,CELL_H){
     const top=startTop+rowOf(i)*(STRIP_H+GAP);
     const hs=document.createElement('div');
     hs.className='hstrip';
-    if(gridMode){
-      const col=i%2;
+    if(gridMode&&total===3&&i===0){
+      // 3 eventi: il primo occupa tutta la larghezza della prima riga
+      hs.style.cssText=`left:${singlesLeft}px;right:1px;top:${top}px;background:${ev.color.bg};z-index:20;cursor:pointer;`;
+    } else if(gridMode){
+      const col=total===3?(i-1):(i%2);
       const w=`calc((100% - ${singlesLeft+2}px) / 2)`;
       const l=col===0?`${singlesLeft}px`:`calc(${singlesLeft+1}px + ${w})`;
       hs.style.cssText=`left:${l};width:${w};top:${top}px;background:${ev.color.bg};z-index:20;cursor:pointer;`;
